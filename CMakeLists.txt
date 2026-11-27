@@ -35,4 +35,3 @@ endif()
 
 legacy_plugin(Addon-HTTP src/Main.cpp)
 target_link_libraries(Addon-HTTP PRIVATE HttpCore)
-
