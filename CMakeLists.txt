@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.20)
+project(AddonHTTP VERSION 1.0.0 LANGUAGES CXX)
+
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/SDK/CMakeLists.txt")
+    message(FATAL_ERROR "Initialize Addon-SDK: git submodule update --init --recursive")
+endif()
+add_subdirectory(SDK)
+include(SDK/cmake/Plugin.cmake)
+find_package(Threads REQUIRED)
+
+add_library(HttpCodec STATIC src/Json.cpp src/Codec.cpp src/HttpCommon.cpp)
+target_compile_features(HttpCodec PUBLIC cxx_std_17)
+target_include_directories(HttpCodec PUBLIC src)
+set_target_properties(HttpCodec PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
+
+if(WIN32)
+    add_library(HttpCore STATIC src/HttpWin.cpp)
+    target_link_libraries(HttpCore PUBLIC HttpCodec winhttp ws2_32)
+    target_compile_definitions(HttpCore PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+else()
+    find_package(CURL 7.61 REQUIRED)
+    add_library(HttpCore STATIC src/HttpLinux.cpp)
+    target_link_libraries(HttpCore PUBLIC HttpCodec CURL::libcurl)
+endif()
+target_link_libraries(HttpCore PUBLIC Threads::Threads)
+set_target_properties(HttpCore PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
+
+if(MSVC)
+    target_compile_options(HttpCodec PRIVATE /W4 /utf-8 /permissive-)
+    target_compile_options(HttpCore PRIVATE /W4 /utf-8 /permissive-)
+else()
+    target_compile_options(HttpCodec PRIVATE -Wall -Wextra)
+    target_compile_options(HttpCore PRIVATE -Wall -Wextra)
+endif()
+
+legacy_plugin(Addon-HTTP src/Main.cpp)
+target_link_libraries(Addon-HTTP PRIVATE HttpCore)
+

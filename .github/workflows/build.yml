@@ -1,0 +1,110 @@
+name: Build plugins
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional new tag for a draft release (for example v1.0.0)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows-x86
+          - os: ubuntu-22.04
+            platform: linux-x86
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build Windows x86
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S . -B build -A Win32
+          cmake --build build --config Release --parallel 2
+      - name: Build Linux x86
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work quay.io/pypa/manylinux_2_28_i686 bash -s <<'SH'
+            set -euo pipefail
+            dnf install -y libcurl-devel.i686
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-m32 -DCURL_LIBRARY=/usr/lib/libcurl.so -DCURL_INCLUDE_DIR=/usr/include -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+            cmake --build build --parallel 2
+            strip --strip-unneeded build/Addon-HTTP.so
+            ldd build/Addon-HTTP.so
+            cat > /tmp/http-probe.cpp <<'CPP'
+          #include "Http.h"
+          #include <iostream>
+          int main() {
+              Http::Policy policy;
+              Http::Request request;
+              request.url = "https://example.com/";
+              Http::Cancel first;
+              auto response = Http::Perform(request, policy, first);
+              if (!response.ok || response.status != 200 || response.body.empty()) {
+                  std::cerr << "HTTPS request failed: " << response.error << std::endl;
+                  return 1;
+              }
+              request.maxSize = 10;
+              Http::Cancel small;
+              response = Http::Perform(request, policy, small);
+              if (response.ok || response.error.find("maxSize") == std::string::npos) return 2;
+              request.url = "https://127.0.0.1/";
+              Http::Cancel local;
+              if (Http::Perform(request, policy, local).ok) return 3;
+              request.url = "https://example.com/";
+              Http::Cancel cancelled;
+              cancelled.Abort();
+              response = Http::Perform(request, policy, cancelled);
+              if (response.ok || response.error.find("cancel") == std::string::npos) return 4;
+              std::cout << "HTTPS, response limit, private-address policy and cancellation passed" << std::endl;
+          }
+          CPP
+            g++ -std=c++17 -m32 -Isrc /tmp/http-probe.cpp build/libHttpCore.a build/libHttpCodec.a /usr/lib/libcurl.so -pthread -static-libstdc++ -static-libgcc -o /tmp/http-probe
+            /tmp/http-probe
+          SH
+      - name: Package
+        run: python .github/scripts/package.py ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-*
+          path: packages
+          merge-multiple: true
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || exit 1
+          gh release create "$RELEASE_TAG" packages/* --draft --target "$GITHUB_SHA" --title "Addon-HTTP $RELEASE_TAG" --notes-file .github/RELEASE_NOTES.md
