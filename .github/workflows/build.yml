@@ -30,18 +30,31 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Install Lua signature generator
+        run: python -m pip install -r SDK/tools/requirements.txt
+      - name: Install Windows compiler analysis runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install llvm --version=21.1.8 --yes --no-progress --allow-downgrade
+          if ($LASTEXITCODE -notin 0, 3010) { exit $LASTEXITCODE }
+          $global:LASTEXITCODE = 0
+          'LIBCLANG_FILE=C:\Program Files\LLVM\bin\libclang.dll' >> $env:GITHUB_ENV
       - name: Build Windows x86
         if: runner.os == 'Windows'
         run: |
           cmake -S . -B build -A Win32
           cmake --build build --config Release --parallel 2
+      - name: Install host analysis headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y g++-multilib
       - name: Build Linux x86
         if: runner.os == 'Linux'
         run: |
           docker run --rm -i -v "$PWD:/work" -w /work quay.io/pypa/manylinux_2_28_i686 bash -s <<'SH'
             set -euo pipefail
             dnf install -y libcurl-devel.i686
-            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-m32 -DCURL_LIBRARY=/usr/lib/libcurl.so -DCURL_INCLUDE_DIR=/usr/include -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+            cmake -S . -B build -DSDK_GENERATE_LUA=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-m32 -DCURL_LIBRARY=/usr/lib/libcurl.so -DCURL_INCLUDE_DIR=/usr/include -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
             cmake --build build --parallel 2
             strip --strip-unneeded build/Addon-HTTP.so
             ldd build/Addon-HTTP.so
@@ -76,8 +89,13 @@ jobs:
             g++ -std=c++17 -m32 -Isrc /tmp/http-probe.cpp build/libHttpCore.a build/libHttpCodec.a /usr/lib/libcurl.so -pthread -static-libstdc++ -static-libgcc -o /tmp/http-probe
             /tmp/http-probe
           SH
+      - name: Generate signatures from container build inputs
+        if: runner.os == 'Linux'
+        run: python SDK/tools/generate_lua.py --target Addon-HTTP --sources build/lua/Release/Addon-HTTP.sources --arguments build/lua/Release/Addon-HTTP.arguments --output build/lua/Release --relocate-from /work
       - name: Package
         run: python .github/scripts/package.py ${{ matrix.platform }}
+      - name: Package editor definitions and LMP metadata
+        run: python SDK/tools/lmp_release.py --package dist --platform ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
         with:
           name: plugin-${{ matrix.platform }}
@@ -94,12 +112,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          submodules: recursive
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: plugin-*
           path: packages
           merge-multiple: true
+      - name: Assemble LMP release descriptor
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python SDK/tools/lmp_release.py --merge packages --tag "$RELEASE_TAG"
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}

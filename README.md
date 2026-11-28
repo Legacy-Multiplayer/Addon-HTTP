@@ -93,3 +93,29 @@ cmake --build build --parallel
 Output: `build/Release/Addon-HTTP.dll` or `build/Addon-HTTP.so`.
 GitHub Actions builds both platforms. Run **Build plugins** manually with a
 new release tag to prepare a draft release.
+
+## Lua Integration and LMP
+
+Release packages include generated `.d.lua` signatures for autocomplete and argument hints.
+Definitions are editor-only; do not execute them as server scripts.
+
+```text
+lmp install Legacy-Multiplayer/Addon-HTTP:<version>
+```
+
+LMP installs the native addon in `addons/` and its signatures in `.lmp/definitions/`.
+Use `--platform linux` or `--platform both` when preparing another target.
+
+For source builds, install the signature generator before configuring CMake:
+
+```text
+python -m pip install -r SDK/tools/requirements.txt
+```
+
+On newer Visual Studio toolsets, set `LIBCLANG_FILE` to a compatible LLVM `libclang.dll`
+when the bundled libclang does not support those headers. `SDK_GENERATE_LUA=OFF` is
+for binary-only local builds; releases require generated signatures.
+
+For manual installation, copy the generated `.d.lua` beside the DLL/SO in
+`addons/` to enable Lua Integration hints. It is an editor definition, not a
+server script.
