@@ -1,11 +1,10 @@
-Asynchronous HTTP and HTTPS requests for Legacy Multiplayer.
+# Addon-HTTP v1.0.1
 
-- Windows x86 `.dll` and Linux x86 `.so` downloads.
-- GET, POST and configurable requests with headers and JSON or form bodies.
-- Response status, headers, body, parsed JSON and timing in Lua callbacks.
-- Request cancellation, timeouts and response-size limits.
-- JSON, URL encoding and Base64 helpers.
-- A `/http` example script with disconnect and shutdown cleanup.
+- Include automatically generated Lua function signatures.
+- Provide Windows x86 DLL and Linux x86 SO packages.
+- Keep addon API version and native behavior unchanged.
+- Add checksummed LMP package metadata.
 
-Copy the binary for your platform into `addons/` and restart the server.
-See the README for Linux dependencies and the API reference for usage.
+```text
+lmp install Legacy-Multiplayer/Addon-HTTP:v1.0.1
+```
