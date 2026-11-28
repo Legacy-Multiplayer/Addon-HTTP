@@ -30,6 +30,9 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Install Lua signature generator
         run: python -m pip install -r SDK/tools/requirements.txt
       - name: Install Windows compiler analysis runtime
@@ -91,11 +94,11 @@ jobs:
           SH
       - name: Generate signatures from container build inputs
         if: runner.os == 'Linux'
-        run: python SDK/tools/generate_lua.py --target Addon-HTTP --sources build/lua/Release/Addon-HTTP.sources --arguments build/lua/Release/Addon-HTTP.arguments --output build/lua/Release --relocate-from /work
+        run: python SDK/tools/generate_lua.py --target Addon-HTTP --sources build/lua/Release/Addon-HTTP.sources --arguments build/lua/Release/Addon-HTTP.arguments --output build-hints --relocate-from /work
       - name: Package
         run: python .github/scripts/package.py ${{ matrix.platform }}
       - name: Package editor definitions and LMP metadata
-        run: python SDK/tools/lmp_release.py --package dist --platform ${{ matrix.platform }}
+        run: python SDK/tools/lmp_release.py --package dist --platform ${{ matrix.platform }} --definitions ${{ runner.os == 'Linux' && 'build-hints' || 'build/lua' }}
       - uses: actions/upload-artifact@v4
         with:
           name: plugin-${{ matrix.platform }}
